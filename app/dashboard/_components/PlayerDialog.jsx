@@ -79,6 +79,8 @@ const PlayerDialog = ({ playVideo, videoId, onClose }) => {
                 isGettyImages: videoData.isGettyImages,
                 setDurationInFrame: setDurationInFrameHandler,
               }}
+              errorFallback={() => <div>Something went wrong</div>}
+              loadingFallback={<div>Loading...</div>}
             />
           )}
         </div>

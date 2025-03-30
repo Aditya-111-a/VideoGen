@@ -4,7 +4,7 @@ export async function POST(req) {
   try {
     const { query } = await req.json();
     
-    const response = await fetch(`https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&per_page=5&orientation=portrait`, {
+    const response = await fetch(`https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&per_page=5&orientation=landscape`, {
       headers: {
         Authorization: process.env.PEXELS_API_KEY
       }
@@ -16,52 +16,62 @@ export async function POST(req) {
     
     const data = await response.json();
     
-    // If videos are found, prioritize ones with both image and video URL
     if (data.videos && data.videos.length > 0) {
-      // First try to find a video that has both image and video files
       let selectedVideo = null;
       
-      // Look through the results to find a video with both image and video URL
+      // Look for videos with reasonable file sizes and quality
       for (const video of data.videos) {
-        const hasVideoFiles = video.video_files && video.video_files.length > 0;
-        const hasImage = !!video.image;
-        
-        if (hasVideoFiles && hasImage) {
-          selectedVideo = video;
-          break;
+        if (video.video_files && video.video_files.length > 0) {
+          // Find a medium quality video file (prefer HD but not 4K)
+          const videoFile = video.video_files.find(file => 
+            (file.quality === 'hd' || file.quality === 'sd') && 
+            file.width <= 1920 && 
+            file.height <= 1080
+          );
+          
+          if (videoFile) {
+            selectedVideo = {
+              image: video.image,
+              video: videoFile
+            };
+            break;
+          }
         }
       }
       
-      // If no video with both was found, use the first one
-      if (!selectedVideo && data.videos.length > 0) {
-        selectedVideo = data.videos[0];
+      if (!selectedVideo && data.videos[0].video_files) {
+        // Fallback to the smallest reasonable quality video
+        const videoFile = data.videos[0].video_files.reduce((prev, curr) => {
+          if (!prev) return curr;
+          if (curr.width >= 640 && curr.width < prev.width) return curr;
+          return prev;
+        });
+        
+        selectedVideo = {
+          image: data.videos[0].image,
+          video: videoFile
+        };
       }
       
       if (selectedVideo) {
-        // Find the highest quality video file
-        const videoUrl = selectedVideo.video_files.reduce((highest, current) => {
-          return (current.quality === 'hd' || current.quality === 'sd') && 
-                 (!highest || current.width > highest.width) ? current : highest;
-        }, null);
-        
-        // Return the video thumbnail and URL
         return NextResponse.json({ 
           result: selectedVideo.image,
-          videoUrl: videoUrl ? videoUrl.link : null
+          videoUrl: selectedVideo.video.link,
+          width: selectedVideo.video.width,
+          height: selectedVideo.video.height
         });
       }
     }
     
-    // If no suitable videos found, return a placeholder
     return NextResponse.json({ 
-      result: `https://via.placeholder.com/1024x1280/333333/FFFFFF?text=${encodeURIComponent(query)}`,
+      result: `https://via.placeholder.com/1280x720/333333/FFFFFF?text=${encodeURIComponent(query)}`,
       videoUrl: null
     });
   } catch (error) {
     console.error("Error fetching Pexels video:", error);
     return NextResponse.json({ 
       error: "Failed to fetch video from Pexels",
-      result: `https://via.placeholder.com/1024x1280/333333/FFFFFF?text=Error+Loading+Video`
+      result: `https://via.placeholder.com/1280x720/333333/FFFFFF?text=Error+Loading+Video`
     }, { status: 500 });
   }
 } 

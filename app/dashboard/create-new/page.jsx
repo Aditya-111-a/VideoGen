@@ -29,6 +29,8 @@ const CreateNew = () => {
   const [videoId, setVideoId] = useState(null);
   const [useGettyImages, setUseGettyImages] = useState(false);
   const [videoUrls, setVideoUrls] = useState([]);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [currentStep, setCurrentStep] = useState('');
 
   const { videoData, setVideoData } = useContext(VideoDataContext);
 
@@ -36,199 +38,236 @@ const CreateNew = () => {
     setFormData((prev) => ({ ...prev, [fieldName]: fieldValue }));
   };
 
-  const onCreateClickHandler = () => {
-    getVideoScript();
+  const onCreateClickHandler = async () => {
+    try {
+      // Clear previous data
+      setVideoData({});
+      setVideoScript(null);
+      setAudioFileUrl(null);
+      setCaptions(null);
+      setAudio(null);
+      setImages([]);
+      setVideoUrls([]);
+      setVideoId(null);
+      setPlayVideo(false);
+      setIsGenerating(true);
+      
+      const script = await getVideoScript();
+      if (!script) throw new Error("Failed to generate script");
+
+      const audioUrl = await GenerateAudio(script);
+      if (!audioUrl) throw new Error("Failed to generate audio");
+
+      await getCaption(audioUrl, script);
+    } catch (error) {
+      console.error("Error in video creation process:", error);
+      setIsGenerating(false);
+      // Show error to user
+      alert("Error creating video: " + error.message);
+    }
   };
 
   const getVideoScript = async () => {
+    setCurrentStep('Generating script...');
     try {
       setLoading(true);
-      console.log("formData Duration", formData.duration);
-      console.log("formData Topic", formData.topic);
-      console.log("formData Image Style", formData.imageStyle);
-      console.log("Using Getty Images:", useGettyImages);
+      setIsGenerating(true);
 
-      const prompt =
-        "write a script to generate " +
-        formData.duration +
-        " on a topic " +
-        formData.topic +
-        " along with AI image prompt in " +
-        formData.imageStyle +
-        " format for each scene and give me result in JSON format with imagePrompt and contextText as field";
-      console.log("prompt", prompt);
+      if (!formData.duration || !formData.topic) {
+        throw new Error("Please select both duration and topic");
+      }
+
+      const prompt = useGettyImages 
+        ? `write a script to generate ${formData.duration} on a topic ${formData.topic} and give me result in JSON format with contextText field only`
+        : `write a script to generate ${formData.duration} on a topic ${formData.topic} along with AI image prompt in ${formData.imageStyle} format for each scene and give me result in JSON format with imagePrompt and contextText as field`;
 
       const response = await axios.post("/api/get-video-script", {
         prompt: prompt,
       });
-      console.log("data", response.data);
 
-      if (response.data && response.data.result) {
-        setVideoData((prev) => ({ ...prev, videoScript: response.data.result }));
-        setVideoScript(response.data.result);
-        setVideoScriptData(response.data.result);
-        const audioUrl = await GenerateAudio(response.data.result);
-        setAudioFileUrl(audioUrl);
-      } else {
-        console.error("Invalid response format from get-video-script API");
+      if (!response.data?.result) {
+        throw new Error("Invalid response format from get-video-script API");
       }
+
+      const newScript = response.data.result;
+      setVideoScript(newScript);
+      setVideoScriptData(newScript);
+      setVideoData((prev) => ({ ...prev, videoScript: newScript }));
+      
+      return newScript;
     } catch (error) {
       console.error("Error fetching video script:", error);
-    } finally {
-      setLoading(false);
+      setIsGenerating(false);
+      throw error;
     }
   };
 
   const GenerateAudio = async (script) => {
+    setCurrentStep('Generating audio...');
     try {
       if (!script || !Array.isArray(script)) {
-        console.error("Invalid video script data");
-        return;
+        throw new Error("Invalid video script data");
       }
 
-      let fullScript = "";
+      let fullScript = script.reduce((acc, element) => {
+        return acc + (element?.contextText ? element.contextText + " " : "");
+      }, "");
+
+      if (!fullScript.trim()) {
+        throw new Error("Empty script generated");
+      }
+
       const id = uuidv4();
-      script.forEach((element) => {
-        if (element && element.contextText) {
-          fullScript += element.contextText + " ";
-        }
-      });
-      console.log("Full script:", fullScript);
-
-      if (fullScript.trim() === "") {
-        console.error("Empty script generated");
-        return;
-      }
-
       const response = await axios.post("/api/generate-audio", {
         text: fullScript,
         id: id,
       });
-      console.log("Audio generation response:", response.data.result);
-      setAudio(response.data.result);
-      setVideoData((prev) => ({ ...prev, audio: response.data.result }));
-      if (response.data.result) {
-        await getCaption(response.data.result,script);
+
+      if (!response.data?.result) {
+        throw new Error("No audio result received");
       }
+
+      const audioResult = response.data.result;
+      setAudio(audioResult);
+      setVideoData((prev) => ({ ...prev, audio: audioResult }));
+      
+      return audioResult;
     } catch (error) {
       console.error("Error generating audio:", error);
+      setIsGenerating(false);
+      throw error;
     }
   };
 
-  const getCaption = async (fileurl,script) => {
+  const getCaption = async (fileurl, script) => {
+    setCurrentStep('Generating captions...');
     try {
-      setLoading(true);
-      console.log("fileurl", fileurl);
+      if (!fileurl) {
+        throw new Error("No audio file URL provided");
+      }
+
       const response = await axios.post("/api/generate-caption", {
         audioUrl: fileurl,
       });
-      console.log("Caption generation response:", response.data.result);
+
+      if (!response.data?.transcript) {
+        throw new Error("No caption data received");
+      }
+
       const captionsData = response.data.transcript;
       setCaptions(captionsData);
       setVideoData((prev) => ({ ...prev, captions: captionsData }));
+      
+      // Generate images with the script and captions
       await generateImages(script);
+      
       return captionsData;
     } catch (error) {
       console.error("Error generating caption:", error);
-      if (error.response && error.response.status === 500) {
-        console.error("Server error: ", error.response.data);
-      }
+      setIsGenerating(false);
       throw error;
-    } finally {
-      setLoading(false);
     }
   };
 
   const generateImages = async (script) => {
+    setCurrentStep(useGettyImages ? 'Fetching stock videos...' : 'Generating images...');
     try {
       setLoading(true);
-      console.log("videoScriptData", script);
       const newImages = [];
       const videoUrls = [];
       
-      // If using Getty Images, we'll use Pexels API
       if (useGettyImages) {
         for (const element of script) {
           if (element && element.contextText) {
-            // Extract a good search term from the context text
-            // Use the first 5-10 words as a search query
-            const searchQuery = element.contextText
-              .split(' ')
-              .slice(0, 7)
-              .join(' ')
-              .replace(/[^\w\s]/gi, ''); // Remove punctuation
-            
-            console.log("Pexels search query:", searchQuery);
-            
             try {
+              const promptResponse = await axios.post("/api/extract-video-prompt", {
+                caption: element.contextText
+              });
+              
+              if (!promptResponse.data?.query) {
+                throw new Error("No search query generated");
+              }
+
+              const searchQuery = promptResponse.data.query;
+              console.log("Optimized search query:", searchQuery);
+              
               const response = await axios.post("/api/fetch-pexels-video", {
                 query: searchQuery,
               });
               
-              console.log("Pexels response:", response.data);
-              
-              if (response.data.result) {
+              if (response.data?.result) {
                 newImages.push(response.data.result);
-                // Store video URL if available
-                if (response.data.videoUrl) {
-                  videoUrls.push(response.data.videoUrl);
-                } else {
-                  videoUrls.push(null);
-                }
+                videoUrls.push(response.data.videoUrl || null);
               } else {
-                // Fallback to placeholder if no result
-                newImages.push(`https://via.placeholder.com/1024x1280/333333/FFFFFF?text=Getty+Image+${newImages.length+1}`);
+                newImages.push(`https://via.placeholder.com/1280x720/333333/FFFFFF?text=Video+Not+Found`);
                 videoUrls.push(null);
               }
             } catch (error) {
-              console.error("Error fetching from Pexels:", error);
-              newImages.push(`https://via.placeholder.com/1024x1280/333333/FFFFFF?text=Getty+Image+${newImages.length+1}`);
+              console.error("Error in video generation process:", error);
+              newImages.push(`https://via.placeholder.com/1280x720/333333/FFFFFF?text=Error`);
               videoUrls.push(null);
             }
           }
         }
       } else {
-        // Use AI-generated images as before
         for (const element of script) {
           if (element && element.imagePrompt) {
-            console.log("Image prompt:", element.imagePrompt);
             const response = await axios.post("/api/generate-image", {
               prompt: element.imagePrompt,
             });
-            console.log("Image generation response:", response.data.result);
-            newImages.push(response.data.result);
+            if (response.data?.result) {
+              newImages.push(response.data.result);
+            }
           }
         }
       }
       
-      console.log("All generated images:", newImages);
-      setImages(newImages);
-      
-      // Store video URLs in state if using Getty Images
-      if (useGettyImages) {
-        setVideoData((prev) => ({ 
-          ...prev, 
-          images: newImages,
-          videoUrls: videoUrls 
-        }));
-      } else {
-        setVideoData((prev) => ({ ...prev, images: newImages }));
+      if (newImages.length === 0) {
+        throw new Error("No images/videos generated");
       }
+
+      setImages(newImages);
+      setVideoUrls(videoUrls);
+      
+      setVideoData((prev) => ({ 
+        ...prev, 
+        images: newImages,
+        videoUrls: useGettyImages ? videoUrls : [],
+      }));
+      
     } catch (error) {
       console.error("Error generating images:", error);
+      setIsGenerating(false);
+      throw error;
     } finally {
       setLoading(false);
+      setIsGenerating(false);
     }
   };
 
   useEffect(() => {
-    console.log("videoData", videoData);
-    if (videoData.videoScript && videoData.audio && videoData.captions && videoData.images) {
+    console.log("Current videoData:", videoData); // Add this for debugging
+    
+    const hasAllRequiredData = 
+      videoData.videoScript && 
+      videoData.audio && 
+      videoData.captions && 
+      videoData.images &&
+      Array.isArray(videoData.images) && 
+      videoData.images.length > 0;
+
+    if (hasAllRequiredData) {
+      console.log("All data is ready, saving video...");
       saveVideoData(videoData);
     }
   }, [videoData]);
 
   const saveVideoData = async (videoData) => {
+    if (!videoData || Object.keys(videoData).length === 0) {
+      console.error("No video data to save");
+      return;
+    }
+
     setLoading(true);
     try {
       const response = await axios.post('/api/save-video-data', {
@@ -243,8 +282,6 @@ const CreateNew = () => {
       setVideoId(newVideoId);
       console.log("videoId", newVideoId);
       setPlayVideo(true);
-      console.log("Save video data result:", response.data);
-      return newVideoId;
     } catch (error) {
       console.error("Error saving video data:", error);
     } finally {
@@ -285,7 +322,7 @@ const CreateNew = () => {
           Create Video
         </Button>
       </div>
-      <CustomLoading loading={loading} />
+      <CustomLoading loading={loading} step={currentStep} />
       <PlayerDialog playVideo={playVideo} videoId={videoId} onClose={handleCloseDialog} />
       
       {images.length > 0 && (

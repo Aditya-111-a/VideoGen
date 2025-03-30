@@ -20,7 +20,7 @@ export async function POST(req) {
     const messages = [
       {
         role: "system",
-        content: "You are a video search expert. Extract the most visually descriptive 3-5 word phrase from the text that would make a good search term for finding relevant stock footage. Focus on concrete visual elements, not abstract concepts."
+        content: "You are a video search expert. Extract the most visually descriptive 5-7 word phrase from the text that would make a good search term for finding relevant stock footage. Focus on concrete visual elements, not abstract concepts.I want to find a video that is similar to the caption."
       },
       {
         role: "user",
