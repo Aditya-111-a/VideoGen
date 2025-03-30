@@ -282,7 +282,7 @@ const CreateNew = () => {
       console.log("Saving edited data:", editedData);
 
       const response = await axios.post('/api/save-video-data', {
-        script: editedData.videoScript || editedData.script,
+        script: editedData.videoScript,
         audioFileUrl: editedData.audio || editedData.audioFileUrl,
         captions: editedData.captions,
         imageList: editedData.images,
@@ -315,6 +315,7 @@ const CreateNew = () => {
       
     } catch (error) {
       console.error('Error saving edited data:', error);
+      // Show more detailed error message to user
       alert('Failed to save changes: ' + (error.response?.data?.error || error.message || 'Unknown error'));
     } finally {
       setLoading(false);

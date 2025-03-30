@@ -1,10 +1,8 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import axios from 'axios';
-import { toast } from "react-hot-toast";
 
 const VideoEditor = ({ 
   isOpen, 
@@ -14,7 +12,6 @@ const VideoEditor = ({
   useGettyImages 
 }) => {
   const [editedData, setEditedData] = useState(() => {
-    // Ensure all required fields are present with proper defaults
     return {
       script: videoData?.videoScript || [],
       images: videoData?.images || [],
@@ -24,11 +21,10 @@ const VideoEditor = ({
     };
   });
 
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [uploading, setUploading] = useState(false);
-  const [isRegenerating, setIsRegenerating] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [localScripts, setLocalScripts] = useState({});
+  const [editingSceneIndex, setEditingSceneIndex] = useState(null);
 
-  // Add useEffect to update state when videoData changes
   useEffect(() => {
     if (videoData) {
       setEditedData({
@@ -38,126 +34,80 @@ const VideoEditor = ({
         audioFileUrl: videoData.audio || videoData.audioFileUrl || null,
         captions: videoData.captions || []
       });
+      // Initialize local scripts with current content
+      const initialScripts = {};
+      (videoData.videoScript || []).forEach((scene, index) => {
+        initialScripts[index] = scene.contextText;
+      });
+      setLocalScripts(initialScripts);
     }
   }, [videoData]);
 
-  const handleScriptChange = (index, newText) => {
-    const newScript = [...editedData.script];
-    newScript[index] = { ...newScript[index], contextText: newText };
-    setEditedData(prev => ({ ...prev, script: newScript }));
+  const handleTextChange = (text, sceneIndex) => {
+    setLocalScripts(prev => ({
+      ...prev,
+      [sceneIndex]: text
+    }));
+    setEditingSceneIndex(sceneIndex);
   };
 
-  const handleMediaReplace = async (index, file) => {
+  const handleSceneSave = async (sceneIndex) => {
     try {
-      setUploading(true);
-      
-      // First, delete the existing file if it exists
-      if (useGettyImages && editedData.videoUrls[index]) {
-        await axios.post('/api/delete-media', {
-          url: editedData.videoUrls[index]
-        });
-      } else if (editedData.images[index]) {
-        await axios.post('/api/delete-media', {
-          url: editedData.images[index]
-        });
-      }
+      setIsUpdating(true);
+      const newText = localScripts[sceneIndex];
 
-      // Upload new file
-      const formData = new FormData();
-      formData.append('file', file);
-      
-      const response = await axios.post('/api/upload-media', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      });
+      // Create full narration with the updated scene
+      const fullNarration = editedData.script.map((scene, index) => 
+        index === sceneIndex ? newText : scene.contextText
+      ).join(" ");
 
-      const newUrl = response.data.url;
-
-      // Update the appropriate array based on file type
-      if (file.type.startsWith('video/')) {
-        const newVideoUrls = [...editedData.videoUrls];
-        newVideoUrls[index] = newUrl;
-        setEditedData(prev => ({
-          ...prev,
-          videoUrls: newVideoUrls,
-          images: prev.images.map((img, i) => i === index ? response.data.thumbnail : img)
-        }));
-      } else {
-        const newImages = [...editedData.images];
-        newImages[index] = newUrl;
-        setEditedData(prev => ({
-          ...prev,
-          images: newImages,
-          videoUrls: prev.videoUrls.map((url, i) => i === index ? null : url)
-        }));
-      }
-    } catch (error) {
-      console.error('Error replacing media:', error);
-      alert('Failed to replace media');
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleNarrationUpdate = async (newText, sceneIndex) => {
-    try {
-      setIsRegenerating(true);
-      
-      // Update the script text
-      const updatedScript = [...editedData.script];
-      updatedScript[sceneIndex].contextText = newText;
-      
-      // Combine all scene texts for full narration
-      const fullNarration = updatedScript
-        .map(scene => scene.contextText)
-        .join(" ");
-      
-      // Call the regenerate endpoint
       const response = await axios.post('/api/regenerate-audio-captions', {
-        text: fullNarration,
+        text: fullNarration
       });
-      
+
       if (!response.data || response.data.error) {
-        throw new Error(response.data?.error || "Failed to update narration");
+        throw new Error(response.data?.error || "Failed to update audio");
       }
-      
-      // Update the editor state with new audio and captions
+
       setEditedData(prev => ({
         ...prev,
-        videoScript: updatedScript,
         audio: response.data.audio,
         audioFileUrl: response.data.audio,
         captions: response.data.captions,
+        script: prev.script.map((scene, index) => 
+          index === sceneIndex ? { ...scene, contextText: newText } : scene
+        )
       }));
-      
-      // Show success message
-      toast.success("Narration updated successfully");
-      
+
+      setEditingSceneIndex(null);
+      alert("Scene updated successfully!");
+
     } catch (error) {
       console.error("Error updating narration:", error);
-      toast.error("Failed to update narration: " + error.message);
+      alert("Failed to update narration: " + error.message);
     } finally {
-      setIsRegenerating(false);
+      setIsUpdating(false);
     }
   };
 
   const handleSave = () => {
     try {
-      // Structure the data in the format expected by the save endpoint
+      // Check if there are any unsaved changes
+      if (editingSceneIndex !== null) {
+        if (!confirm("You have unsaved changes in a scene. Continue without saving?")) {
+          return;
+        }
+      }
+
       const updatedData = {
         script: editedData.script,
         audioFileUrl: editedData.audioFileUrl,
-        captions: editedData.captions.map((caption, index) => ({
-          ...caption,
-          text: editedData.script[index]?.contextText || caption.text
-        })),
+        captions: editedData.captions,
         images: editedData.images,
         videoUrls: editedData.videoUrls,
         isGettyImages: useGettyImages
       };
 
-      // Log the data being saved for debugging
       console.log("Saving video data:", updatedData);
 
       onSave({
@@ -173,66 +123,12 @@ const VideoEditor = ({
     }
   };
 
-  const SceneEditor = ({ scene, index }) => {
-    const [isEditing, setIsEditing] = useState(false);
-    const [editedText, setEditedText] = useState(scene.contextText);
-
-    const handleSaveNarration = async () => {
-      if (editedText !== scene.contextText) {
-        await handleNarrationUpdate(editedText, index);
-      }
-      setIsEditing(false);
-    };
-
-    return (
-      <div className="mb-4 p-4 bg-gray-800 rounded-lg">
-        <div className="flex justify-between items-start mb-2">
-          <h3 className="text-lg font-semibold">Scene {index + 1}</h3>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setIsEditing(!isEditing)}
-          >
-            {isEditing ? "Cancel" : "Edit Narration"}
-          </Button>
-        </div>
-        
-        {isEditing ? (
-          <div className="space-y-2">
-            <Textarea
-              value={editedText}
-              onChange={(e) => setEditedText(e.target.value)}
-              className="w-full min-h-[100px]"
-            />
-            <div className="flex justify-end space-x-2">
-              <Button
-                variant="secondary"
-                onClick={() => setIsEditing(false)}
-                disabled={isRegenerating}
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSaveNarration}
-                disabled={isRegenerating}
-              >
-                {isRegenerating ? "Updating..." : "Save Narration"}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <p className="text-gray-300">{scene.contextText}</p>
-        )}
-      </div>
-    );
-  };
-
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex justify-between items-center">
-            <span>Edit Video Scenes</span>
+            <span>Edit Narrations</span>
             <div className="flex gap-2">
               <Button 
                 variant="outline" 
@@ -242,31 +138,59 @@ const VideoEditor = ({
                 Cancel
               </Button>
               <Button 
-                onClick={handleSave} 
-                disabled={uploading}
+                onClick={handleSave}
                 className="bg-green-600 hover:bg-green-700"
+                disabled={isUpdating}
               >
-                Save & Generate Video
+                Save All Changes
               </Button>
             </div>
           </DialogTitle>
         </DialogHeader>
         
         <div className="mt-4 mb-2 text-sm text-gray-400">
-          Edit your video scenes below. Each scene includes the narration text and corresponding media.
+          Edit your narration text below. Click "Save Scene" to update audio and captions for each scene.
         </div>
         
-        <div className="space-y-6">
+        <div className="space-y-4">
           {editedData.script.map((scene, index) => (
-            <SceneEditor key={index} scene={scene} index={index} />
+            <div key={index} className="p-4 border rounded-lg bg-gray-800">
+              <div className="flex flex-col gap-3">
+                <div className="text-lg font-semibold text-gray-200">
+                  Scene {index + 1}
+                </div>
+                
+                <div>
+                  <Textarea
+                    value={localScripts[index] ?? scene.contextText}
+                    onChange={(e) => handleTextChange(e.target.value, index)}
+                    className="w-full h-32 text-base bg-gray-700 border-gray-600 focus:border-blue-500"
+                    placeholder="Enter the narration text for this scene..."
+                  />
+                  <div className="flex justify-between items-center mt-2">
+                    {isUpdating && editingSceneIndex === index && (
+                      <p className="text-blue-400 text-sm">Updating audio and captions...</p>
+                    )}
+                    {editingSceneIndex === index && !isUpdating && (
+                      <Button
+                        onClick={() => handleSceneSave(index)}
+                        className="bg-blue-600 hover:bg-blue-700 ml-auto"
+                        disabled={isUpdating}
+                      >
+                        Save Scene
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
           ))}
         </div>
 
-        {/* Sticky bottom bar */}
         <div className="sticky bottom-0 bg-gray-800 p-4 mt-6 border-t border-gray-700">
           <div className="flex justify-between items-center">
             <span className="text-sm text-gray-400">
-              {uploading ? 'Uploading media...' : 'All changes will be saved when you click Save & Generate Video'}
+              {isUpdating ? 'Updating narration...' : 'Save each scene individually, then click Save All Changes'}
             </span>
             <div className="flex gap-2">
               <Button 
@@ -277,11 +201,11 @@ const VideoEditor = ({
                 Cancel
               </Button>
               <Button 
-                onClick={handleSave} 
-                disabled={uploading}
+                onClick={handleSave}
                 className="bg-green-600 hover:bg-green-700"
+                disabled={isUpdating}
               >
-                Save & Generate Video
+                Save All Changes
               </Button>
             </div>
           </div>
