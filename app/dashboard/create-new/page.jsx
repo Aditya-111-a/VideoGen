@@ -12,6 +12,7 @@ import { useContext } from "react";
 import { VideoDataContext } from "../../_context/VideoDataContext";
 import PlayerDialog from "../_components/PlayerDialog";
 import ImageSourceToggle from "./_components/ImageSourceToggle";
+import VideoEditor from "./_components/VideoEditor";
 
 const FILEURL =
   "https://firebasestorage.googleapis.com/v0/b/avocadoai-5a34b.appspot.com/o/avocado-ai-files%2F5b2dc991-d45f-42fd-9bad-ff696c32bc56.mp3?alt=media&token=6cf83e21-98ee-4a9d-82a1-dba0b6676ca4";
@@ -31,6 +32,7 @@ const CreateNew = () => {
   const [videoUrls, setVideoUrls] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [currentStep, setCurrentStep] = useState('');
+  const [showEditor, setShowEditor] = useState(false);
 
   const { videoData, setVideoData } = useContext(VideoDataContext);
 
@@ -235,6 +237,9 @@ const CreateNew = () => {
         videoUrls: useGettyImages ? videoUrls : [],
       }));
       
+      // Show editor after generating images
+      setShowEditor(true);
+      
     } catch (error) {
       console.error("Error generating images:", error);
       setIsGenerating(false);
@@ -246,7 +251,7 @@ const CreateNew = () => {
   };
 
   useEffect(() => {
-    console.log("Current videoData:", videoData); // Add this for debugging
+    console.log("Current videoData:", videoData);
     
     const hasAllRequiredData = 
       videoData.videoScript && 
@@ -257,37 +262,10 @@ const CreateNew = () => {
       videoData.images.length > 0;
 
     if (hasAllRequiredData) {
-      console.log("All data is ready, saving video...");
-      saveVideoData(videoData);
+      // Instead of auto-saving, just show the editor
+      setShowEditor(true);
     }
   }, [videoData]);
-
-  const saveVideoData = async (videoData) => {
-    if (!videoData || Object.keys(videoData).length === 0) {
-      console.error("No video data to save");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const response = await axios.post('/api/save-video-data', {
-        script: videoData.videoScript,
-        audioFileUrl: videoData.audio,
-        captions: videoData.captions,
-        imageList: videoData.images,
-        videoUrls: videoData.videoUrls || [],
-        isGettyImages: useGettyImages
-      });
-      const newVideoId = response?.data[0]?.id;
-      setVideoId(newVideoId);
-      console.log("videoId", newVideoId);
-      setPlayVideo(true);
-    } catch (error) {
-      console.error("Error saving video data:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleCloseDialog = () => {
     setPlayVideo(false);
@@ -296,6 +274,57 @@ const CreateNew = () => {
 
   const handleToggleImageSource = (value) => {
     setUseGettyImages(value);
+  };
+
+  const handleEditorSave = async (editedData) => {
+    try {
+      setLoading(true);
+      console.log("Saving edited data:", editedData);
+
+      const response = await axios.post('/api/save-video-data', {
+        script: editedData.videoScript || editedData.script,
+        audioFileUrl: editedData.audio || editedData.audioFileUrl,
+        captions: editedData.captions,
+        imageList: editedData.images,
+        videoUrls: editedData.videoUrls || [],
+        isGettyImages: useGettyImages
+      });
+      
+      // Check if response has data
+      if (!response.data) {
+        throw new Error("No response data received");
+      }
+
+      // Check if response has an error
+      if (response.data.error) {
+        throw new Error(response.data.error);
+      }
+
+      // Get the video ID from the response
+      const newVideoId = response.data.id;
+      if (!newVideoId) {
+        throw new Error("No video ID returned in response");
+      }
+
+      setVideoId(newVideoId);
+      setShowEditor(false);
+      setPlayVideo(true); // Show the video preview after saving
+      
+      // Optional: Show success message
+      alert('Video saved successfully!');
+      
+    } catch (error) {
+      console.error('Error saving edited data:', error);
+      alert('Failed to save changes: ' + (error.response?.data?.error || error.message || 'Unknown error'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEditorClose = () => {
+    if (confirm("Are you sure you want to close the editor? Any unsaved changes will be lost.")) {
+      setShowEditor(false);
+    }
   };
 
   return (
@@ -353,6 +382,14 @@ const CreateNew = () => {
           </div>
         </div>
       )}
+      
+      <VideoEditor
+        isOpen={showEditor}
+        onClose={handleEditorClose}
+        videoData={videoData}
+        onSave={handleEditorSave}
+        useGettyImages={useGettyImages}
+      />
     </div>
   );
 };
