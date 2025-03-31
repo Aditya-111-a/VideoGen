@@ -26,16 +26,16 @@ const VideoEditor = ({
   const [localScripts, setLocalScripts] = useState({});
   const [editingSceneIndex, setEditingSceneIndex] = useState(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
-  const [uploadingSceneIndex, setUploadingSceneIndex] = useState(null);
 
+  // Initialize local state
   useEffect(() => {
     if (videoData) {
       setEditedData({
         script: videoData.videoScript || [],
-        images: videoData.images || [],
-        videoUrls: videoData.videoUrls || [],
+        images: videoData?.images || [],
+        videoUrls: videoData?.videoUrls || [],
         audioFileUrl: videoData.audio || videoData.audioFileUrl || null,
-        captions: videoData.captions || []
+        captions: videoData?.captions || []
       });
       const initialScripts = {};
       (videoData.videoScript || []).forEach((scene, index) => {
@@ -94,49 +94,38 @@ const VideoEditor = ({
   const handleMediaUpload = async (file, sceneIndex) => {
     try {
       setUploadingMedia(true);
-      setUploadingSceneIndex(sceneIndex);
       
       // Validate file type and size
       const isVideo = file.type.startsWith('video/');
       const isImage = file.type.startsWith('image/');
       
       if (!isVideo && !isImage) {
-        throw new Error('Please upload a valid image or video file');
+        throw new Error('Please upload an image or video file');
       }
       
-      if (file.size > 100 * 1024 * 1024) { // 100MB limit
-        throw new Error('File size should be less than 100MB');
+      if (file.size > 50 * 1024 * 1024) { // 50MB limit
+        throw new Error('File size should be less than 50MB');
       }
 
-      // Create a reference to Firebase Storage
+      // Upload to Firebase Storage
       const fileId = uuidv4();
       const fileExtension = file.name.split('.').pop();
       const path = `user-uploads/${fileId}.${fileExtension}`;
       const storageRef = ref(storage, path);
-
-      // Upload the file
+      
       await uploadBytes(storageRef, file);
       const downloadURL = await getDownloadURL(storageRef);
 
-      // Update the edited data with new media URL
-      setEditedData(prev => {
-        const newImages = [...prev.images];
-        const newVideoUrls = [...prev.videoUrls];
-
-        if (isVideo) {
-          newImages[sceneIndex] = null; // Clear image for this scene
-          newVideoUrls[sceneIndex] = downloadURL; // Set video URL
-        } else {
-          newImages[sceneIndex] = downloadURL; // Set image URL
-          newVideoUrls[sceneIndex] = null; // Clear video for this scene
-        }
-
-        return {
-          ...prev,
-          images: newImages,
-          videoUrls: newVideoUrls
-        };
-      });
+      // Update state based on file type
+      setEditedData(prev => ({
+        ...prev,
+        images: prev.images.map((img, idx) => 
+          idx === sceneIndex ? downloadURL : img
+        ),
+        videoUrls: prev.videoUrls.map((url, idx) => 
+          idx === sceneIndex ? (isVideo ? downloadURL : null) : url
+        )
+      }));
 
       alert('Media uploaded successfully!');
     } catch (error) {
@@ -144,7 +133,6 @@ const VideoEditor = ({
       alert('Failed to upload media: ' + error.message);
     } finally {
       setUploadingMedia(false);
-      setUploadingSceneIndex(null);
     }
   };
 
@@ -178,9 +166,35 @@ const VideoEditor = ({
     }
   };
 
+  const renderMediaPreview = (sceneIndex) => {
+    const videoUrl = editedData.videoUrls[sceneIndex];
+    const imageUrl = editedData.images[sceneIndex];
+
+    return (
+      <div className="relative w-full h-48">
+        {/* Media Preview */}
+        <div className="w-full h-full">
+          {videoUrl ? (
+            <video 
+              src={videoUrl} 
+              className="w-full h-full object-cover rounded-lg"
+              controls
+            />
+          ) : (
+            <img 
+              src={imageUrl} 
+              alt={`Scene ${sceneIndex + 1}`}
+              className="w-full h-full object-cover rounded-lg"
+            />
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex justify-between items-center">
             <span>Edit Video Content</span>
@@ -209,92 +223,54 @@ const VideoEditor = ({
         
         <div className="space-y-6">
           {editedData.script.map((scene, index) => (
-            <div key={index} className="p-6 border rounded-lg bg-gray-800">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Narration Section */}
-                <div className="flex flex-col gap-3">
-                  <div className="text-lg font-semibold text-gray-200">
-                    Scene {index + 1} - Narration
+            <div key={index} className="p-4 border rounded-lg bg-gray-800">
+              <div className="flex flex-col gap-4">
+                <div className="text-lg font-semibold text-gray-200">
+                  Scene {index + 1}
+                </div>
+                
+                <div className="grid grid-cols-2 gap-4">
+                  {/* Narration Column */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-300 mb-2">
+                      Narration
+                    </label>
+                    <Textarea
+                      value={localScripts[index] ?? scene.contextText}
+                      onChange={(e) => handleTextChange(e.target.value, index)}
+                      className="w-full h-48 text-base bg-gray-700 border-gray-600 focus:border-blue-500"
+                      placeholder="Enter the narration text for this scene..."
+                    />
+                    {editingSceneIndex === index && !isUpdating && (
+                      <Button
+                        onClick={() => handleSceneSave(index)}
+                        className="bg-blue-600 hover:bg-blue-700 mt-2"
+                        disabled={isUpdating}
+                      >
+                        Save Scene
+                      </Button>
+                    )}
                   </div>
-                  
-                  <Textarea
-                    value={localScripts[index] ?? scene.contextText}
-                    onChange={(e) => handleTextChange(e.target.value, index)}
-                    className="w-full h-32 text-base bg-gray-700 border-gray-600 focus:border-blue-500"
-                    placeholder="Enter the narration text for this scene..."
-                  />
-                  
-                  {editingSceneIndex === index && !isUpdating && (
-                    <Button
-                      onClick={() => handleSceneSave(index)}
-                      className="bg-blue-600 hover:bg-blue-700"
-                      disabled={isUpdating}
-                    >
-                      Save Scene
-                    </Button>
+
+                  {/* Media Column */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-300 mb-2">
+                      Scene Media
+                    </label>
+                    {renderMediaPreview(index)}
+                  </div>
+                </div>
+
+                {/* Status Messages */}
+                <div className="text-sm">
+                  {isUpdating && editingSceneIndex === index && (
+                    <p className="text-blue-400">Updating audio and captions...</p>
+                  )}
+                  {uploadingMedia && (
+                    <p className="text-blue-400">Uploading media...</p>
                   )}
                 </div>
-
-                {/* Media Section */}
-                <div className="flex flex-col gap-3">
-                  <div className="text-lg font-semibold text-gray-200">
-                    Scene {index + 1} - Media
-                  </div>
-                  
-                  <div className="relative aspect-video bg-gray-900 rounded-lg overflow-hidden">
-                    {editedData.videoUrls[index] ? (
-                      <video
-                        key={editedData.videoUrls[index]}
-                        src={editedData.videoUrls[index]}
-                        className="w-full h-full object-cover"
-                        controls
-                      />
-                    ) : editedData.images[index] ? (
-                      <img
-                        key={editedData.images[index]}
-                        src={editedData.images[index]}
-                        alt={`Scene ${index + 1}`}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-gray-500">
-                        No media available
-                      </div>
-                    )}
-                    
-                    {uploadingMedia && uploadingSceneIndex === index && (
-                      <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
-                        <div className="text-white">Uploading...</div>
-                      </div>
-                    )}
-                  </div>
-
-                  <input
-                    type="file"
-                    accept="image/*,video/*"
-                    className="hidden"
-                    id={`file-input-${index}`}
-                    onChange={(e) => {
-                      if (e.target.files?.[0]) {
-                        handleMediaUpload(e.target.files[0], index);
-                      }
-                      e.target.value = '';
-                    }}
-                  />
-
-                  <Button
-                    onClick={() => document.getElementById(`file-input-${index}`).click()}
-                    className="bg-purple-600 hover:bg-purple-700"
-                    disabled={uploadingMedia}
-                  >
-                    {uploadingMedia && uploadingSceneIndex === index ? 'Uploading...' : 'Replace Media'}
-                  </Button>
-                </div>
               </div>
-
-              {(isUpdating && editingSceneIndex === index) && (
-                <p className="text-blue-400 text-sm mt-4">Updating audio and captions...</p>
-              )}
             </div>
           ))}
         </div>
@@ -302,9 +278,7 @@ const VideoEditor = ({
         <div className="sticky bottom-0 bg-gray-800 p-4 mt-6 border-t border-gray-700">
           <div className="flex justify-between items-center">
             <span className="text-sm text-gray-400">
-              {isUpdating ? 'Updating content...' : 
-               uploadingMedia ? 'Uploading media...' : 
-               'Save each scene individually, then click Save All Changes'}
+              {(isUpdating || uploadingMedia) ? 'Processing changes...' : 'Save each scene individually, then click Save All Changes'}
             </span>
             <div className="flex gap-2">
               <Button 
