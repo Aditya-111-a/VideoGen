@@ -183,7 +183,8 @@ const CreateNew = () => {
           if (element && element.contextText) {
             try {
               const promptResponse = await axios.post("/api/extract-video-prompt", {
-                caption: element.contextText
+                caption: element.contextText,
+                inputPrompt: formData.topic
               });
               
               if (!promptResponse.data?.query) {
