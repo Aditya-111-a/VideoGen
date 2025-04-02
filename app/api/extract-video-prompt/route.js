@@ -8,7 +8,7 @@ const openai = new OpenAI({
 
 export async function POST(req) {
   try {
-    const { caption } = await req.json();
+    const { caption, inputPrompt } = await req.json();
     
     if (!caption || caption.trim() === '') {
       return NextResponse.json({ 
@@ -20,11 +20,15 @@ export async function POST(req) {
     const messages = [
       {
         role: "system",
-        content: "You are a video search expert. Extract the most visually descriptive 3-5 word phrase from the text that would make a good search term for finding relevant stock footage. Focus on concrete visual elements, not abstract concepts."
+        content: "You are a video search expert. Extract the most visually descriptive 7-10 word phrase from the text that would make a good search term for finding relevant stock footage. Focus on concrete visual elements, not abstract concepts. I want to find a video that is similar to the caption."
       },
       {
         role: "user",
-        content: `Extract a concise, visually descriptive search term from this caption: "${caption}"`
+        content: `Context: The user wants to create a video about: "${inputPrompt || 'general content'}"
+
+Extract a concise, visually descriptive search term from this caption: "${caption}"
+
+Consider the user's context when extracting the search term to ensure it aligns with their intended video theme.`
       }
     ];
 

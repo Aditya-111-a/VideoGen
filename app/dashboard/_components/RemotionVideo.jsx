@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useCallback } from "react";
 import {
   AbsoluteFill,
   Audio,
@@ -30,19 +30,19 @@ const RemotionVideo = ({
     }
   }, [captions, fps, setDurationInFrame]);
 
-  const getDurationInFrame = () => {
+  const getDurationInFrame = useCallback(() => {
     return captions && captions.length > 0
       ? (captions[captions.length - 1].end / 1000) * fps
       : 0;
-  };
+  }, [captions, fps]);
 
-  const getCurrentCaptions = () => {
+  const getCurrentCaptions = useCallback(() => {
     const currentTime = (frame / fps) * 1000;
     const currentCaptions = captions?.find(
       (item) => item.start <= currentTime && item.end >= currentTime
     );
     return currentCaptions ? currentCaptions.text : "";
-  };
+  }, [captions, frame, fps]);
 
   return (
     <div>
@@ -50,17 +50,6 @@ const RemotionVideo = ({
         {imageList?.map((item, index) => {
           const startTime = (index * getDurationInFrame()) / imageList.length;
           const duration = getDurationInFrame() / imageList.length;
-
-          const scale = interpolate(
-            frame,
-            [startTime, startTime + duration / 2, startTime + duration],
-            index % 2 === 0 ? [1, 1.8, 1] : [1.8, 1, 1.8],
-            {
-              extrapolateLeft: "clamp",
-              extrapolateRight: "clamp",
-              easing: Easing.bezier(0.45, 0.05, 0.55, 0.95),
-            }
-          );
 
           const opacity = interpolate(
             frame,
@@ -91,7 +80,10 @@ const RemotionVideo = ({
                       objectFit: "cover",
                       opacity: opacity,
                     }}
+                    startFrom={startTime}
+                    endAt={startTime + duration}
                     muted
+                    preload="auto"
                   />
                 ) : (
                   <Img
@@ -100,7 +92,6 @@ const RemotionVideo = ({
                       width: "100%",
                       height: "100%",
                       objectFit: "cover",
-                      transform: `scale(${scale})`,
                       opacity: opacity,
                     }}
                   />
@@ -115,6 +106,8 @@ const RemotionVideo = ({
                     height: 150,
                     textAlign: "center",
                     width: "100%",
+                    backgroundColor: "rgba(0, 0, 0, 0.5)",
+                    padding: "1rem",
                   }}
                 >
                   <h2 className="text-2xl font-bold">{getCurrentCaptions()}</h2>
@@ -129,4 +122,4 @@ const RemotionVideo = ({
   );
 };
 
-export default RemotionVideo;
+export default React.memo(RemotionVideo);
