@@ -38,7 +38,7 @@ const VideoEditor = ({
         captions: videoData?.captions || []
       });
       const initialScripts = {};
-      (videoData.videoScript || []).forEach((scene, index) => {
+      (videoData.videoScript?.scenes || []).forEach((scene, index) => {
         initialScripts[index] = scene.contextText;
       });
       setLocalScripts(initialScripts);

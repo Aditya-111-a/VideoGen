@@ -1,15 +1,7 @@
 import { NextResponse } from 'next/server';
-import { initializeApp } from "firebase/app";
-import { getStorage, ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { v4 as uuidv4 } from 'uuid';
-import { firebaseConfig } from '@/configs/FirebaseConfig';
-// Initialize Firebase (add your config)
-const firebaseConfig = {
-  // Your Firebase config
-};
-
-const app = initializeApp(firebaseConfig);
-const storage = getStorage(app);
+import { storage } from '@/configs/FirebaseConfig';
 
 export async function POST(req) {
   try {
