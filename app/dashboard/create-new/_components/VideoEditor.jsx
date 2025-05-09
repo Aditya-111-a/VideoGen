@@ -7,6 +7,36 @@ import { storage } from "@/configs/FirebaseConfig";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { v4 as uuidv4 } from "uuid";
 
+const normalizeScriptData = (data) => {
+  if (!data) return [];
+  
+  // Handle the case where data is in the format { result: { scenes: [...] } }
+  if (data.result?.scenes) {
+    return data.result.scenes.map(scene => ({
+      contextText: scene.contextText,
+      imagePrompt: scene.imagePrompt || ''
+    }));
+  }
+  
+  // Handle the case where data is in the format { result: [...] }
+  if (Array.isArray(data.result)) {
+    return data.result.map(scene => ({
+      contextText: scene.contextText,
+      imagePrompt: scene.imagePrompt || ''
+    }));
+  }
+  
+  // Handle the case where data is directly an array
+  if (Array.isArray(data)) {
+    return data.map(scene => ({
+      contextText: scene.contextText,
+      imagePrompt: scene.imagePrompt || ''
+    }));
+  }
+  
+  return [];
+};
+
 const VideoEditor = ({ 
   isOpen, 
   onClose, 
@@ -15,7 +45,7 @@ const VideoEditor = ({
   useGettyImages 
 }) => {
   const [editedData, setEditedData] = useState(() => ({
-    script: videoData?.videoScript || [],
+    script: normalizeScriptData(videoData?.videoScript),
     images: videoData?.images || [],
     videoUrls: videoData?.videoUrls || [],
     audioFileUrl: videoData?.audio || videoData?.audioFileUrl || null,
@@ -30,15 +60,17 @@ const VideoEditor = ({
   // Initialize local state
   useEffect(() => {
     if (videoData) {
+      const normalizedScript = normalizeScriptData(videoData.videoScript);
       setEditedData({
-        script: videoData.videoScript || [],
+        script: normalizedScript,
         images: videoData?.images || [],
         videoUrls: videoData?.videoUrls || [],
         audioFileUrl: videoData.audio || videoData.audioFileUrl || null,
         captions: videoData?.captions || []
       });
+      
       const initialScripts = {};
-      (videoData.videoScript?.scenes || []).forEach((scene, index) => {
+      normalizedScript.forEach((scene, index) => {
         initialScripts[index] = scene.contextText;
       });
       setLocalScripts(initialScripts);
