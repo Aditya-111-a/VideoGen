@@ -10,7 +10,7 @@ export async function POST(req) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
-        const { script, audioFileUrl, captions, imageList, videoUrls, isGettyImages } = await req.json();
+        const { script, audioFileUrl, captions, imageList, videoUrls, models3D, isGettyImages, is3DVideo } = await req.json();
         
         // Validate required fields
         if (!script || !audioFileUrl || !captions || !imageList) {
@@ -25,7 +25,9 @@ export async function POST(req) {
             captions,
             imageList,
             videoUrls: videoUrls || [],
+            models3D: models3D || [],
             isGettyImages: isGettyImages || false,
+            is3DVideo: is3DVideo || false,
             userEmail: user.primaryEmailAddress.emailAddress
         }).returning();
 

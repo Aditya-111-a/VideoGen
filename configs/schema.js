@@ -14,7 +14,9 @@ export const VideoData = pgTable("video_data", {
     captions: json("captions").notNull(),
     imageList: varchar("imageList").array(),
     videoUrls: varchar("videoUrls").array(),
+    models3D: varchar("models3D").array(),
     isGettyImages: boolean("isGettyImages").default(false),
+    is3DVideo: boolean("is3DVideo").default(false),
     userEmail: varchar("userEmail").notNull()
 });
 

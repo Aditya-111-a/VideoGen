@@ -42,12 +42,14 @@ const VideoEditor = ({
   onClose, 
   videoData, 
   onSave, 
-  useGettyImages 
+  useGettyImages,
+  is3DVideo 
 }) => {
   const [editedData, setEditedData] = useState(() => ({
     script: normalizeScriptData(videoData?.videoScript),
     images: videoData?.images || [],
     videoUrls: videoData?.videoUrls || [],
+    models3D: videoData?.models3D || [],
     audioFileUrl: videoData?.audio || videoData?.audioFileUrl || null,
     captions: videoData?.captions || []
   }));
@@ -65,6 +67,7 @@ const VideoEditor = ({
         script: normalizedScript,
         images: videoData?.images || [],
         videoUrls: videoData?.videoUrls || [],
+        models3D: videoData?.models3D || [],
         audioFileUrl: videoData.audio || videoData.audioFileUrl || null,
         captions: videoData?.captions || []
       });
@@ -182,7 +185,9 @@ const VideoEditor = ({
         captions: editedData.captions,
         images: editedData.images,
         videoUrls: editedData.videoUrls,
-        isGettyImages: useGettyImages
+        models3D: editedData.models3D,
+        isGettyImages: useGettyImages,
+        is3DVideo: is3DVideo
       };
 
       onSave({
@@ -190,7 +195,8 @@ const VideoEditor = ({
         audio: updatedData.audioFileUrl,
         captions: updatedData.captions,
         images: updatedData.images,
-        videoUrls: updatedData.videoUrls
+        videoUrls: updatedData.videoUrls,
+        models3D: updatedData.models3D
       });
     } catch (error) {
       console.error("Error preparing data for save:", error);

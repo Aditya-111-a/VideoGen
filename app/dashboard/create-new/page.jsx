@@ -12,6 +12,7 @@ import { useContext } from "react";
 import { VideoDataContext } from "../../_context/VideoDataContext";
 import PlayerDialog from "../_components/PlayerDialog";
 import ImageSourceToggle from "./_components/ImageSourceToggle";
+import VideoTypeToggle from "./_components/VideoTypeToggle";
 import VideoEditor from "./_components/VideoEditor";
 
 const FILEURL =
@@ -29,7 +30,9 @@ const CreateNew = () => {
   const [playVideo, setPlayVideo] = useState(false);
   const [videoId, setVideoId] = useState(null);
   const [useGettyImages, setUseGettyImages] = useState(false);
+  const [is3DVideo, setIs3DVideo] = useState(false);
   const [videoUrls, setVideoUrls] = useState([]);
+  const [models3D, setModels3D] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [currentStep, setCurrentStep] = useState('');
   const [showEditor, setShowEditor] = useState(false);
@@ -50,6 +53,7 @@ const CreateNew = () => {
       setAudio(null);
       setImages([]);
       setVideoUrls([]);
+      setModels3D([]);
       setVideoId(null);
       setPlayVideo(false);
       setIsGenerating(true);
@@ -172,11 +176,12 @@ const CreateNew = () => {
   };
 
   const generateImages = async (script) => {
-    setCurrentStep(useGettyImages ? 'Fetching stock videos...' : 'Generating images...');
+    setCurrentStep(useGettyImages ? 'Fetching stock videos...' : (is3DVideo ? 'Generating 2D images and 3D models...' : 'Generating images...'));
     try {
       setLoading(true);
       const newImages = [];
       const videoUrls = [];
+      const newModels3D = [];
       
       if (useGettyImages) {
         for (const element of script) {
@@ -215,11 +220,30 @@ const CreateNew = () => {
       } else {
         for (const element of script) {
           if (element && element.imagePrompt) {
-            const response = await axios.post("/api/generate-image", {
-              prompt: element.imagePrompt,
-            });
-            if (response.data?.result) {
-              newImages.push(response.data.result);
+            if (is3DVideo) {
+              // Use the new API that supports both 2D and 3D generation
+              const response = await axios.post("/api/generate-image-with-3d", {
+                prompt: element.imagePrompt,
+                generate3D: true
+              });
+              
+              if (response.data?.image2D) {
+                newImages.push(response.data.image2D);
+              }
+              
+              if (response.data?.image3D) {
+                newModels3D.push(response.data.image3D);
+              } else {
+                newModels3D.push(null); // Placeholder for failed 3D generation
+              }
+            } else {
+              // Standard 2D image generation
+              const response = await axios.post("/api/generate-image", {
+                prompt: element.imagePrompt,
+              });
+              if (response.data?.result) {
+                newImages.push(response.data.result);
+              }
             }
           }
         }
@@ -231,11 +255,14 @@ const CreateNew = () => {
 
       setImages(newImages);
       setVideoUrls(videoUrls);
+      setModels3D(newModels3D);
       
       setVideoData((prev) => ({ 
         ...prev, 
         images: newImages,
         videoUrls: useGettyImages ? videoUrls : [],
+        models3D: is3DVideo ? newModels3D : [],
+        is3DVideo: is3DVideo
       }));
       
       // Show editor after generating images
@@ -277,6 +304,10 @@ const CreateNew = () => {
     setUseGettyImages(value);
   };
 
+  const handleToggle3DVideo = (value) => {
+    setIs3DVideo(value);
+  };
+
   const handleEditorSave = async (editedData) => {
     try {
       setLoading(true);
@@ -288,7 +319,9 @@ const CreateNew = () => {
         captions: editedData.captions,
         imageList: editedData.images,
         videoUrls: editedData.videoUrls || [],
-        isGettyImages: useGettyImages
+        models3D: editedData.models3D || [],
+        isGettyImages: useGettyImages,
+        is3DVideo: is3DVideo
       });
       
       // Check if response has data
@@ -333,10 +366,12 @@ const CreateNew = () => {
     <div className="md:px-20 bg-gray-900 text-gray-100 min-h-screen">
       <div className="flex justify-between items-center pt-10">
         <h2 className="text-3xl font-bold text-gray-100">Create New Video</h2>
-        <ImageSourceToggle 
-          useGettyImages={useGettyImages} 
-          onToggle={handleToggleImageSource} 
-        />
+        <div className="flex gap-4">
+          <ImageSourceToggle 
+            useGettyImages={useGettyImages} 
+            onToggle={handleToggleImageSource} 
+          />
+        </div>
       </div>
       
       <div className="mt-10 shadow-md p-10 bg-gray-800 rounded-lg">
@@ -346,6 +381,16 @@ const CreateNew = () => {
           disabled={useGettyImages}
         />
         <SelectDuration onUserSelect={onHandleInputChange} />
+        
+        {/* 3D Video Toggle - only show when not using Getty Images */}
+        {!useGettyImages && (
+          <div className="mt-6">
+            <VideoTypeToggle 
+              is3D={is3DVideo} 
+              onToggle={handleToggle3DVideo} 
+            />
+          </div>
+        )}
         <Button
           className="mt-10 bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-opacity-50"
           onClick={onCreateClickHandler}
@@ -391,6 +436,7 @@ const CreateNew = () => {
         videoData={videoData}
         onSave={handleEditorSave}
         useGettyImages={useGettyImages}
+        is3DVideo={is3DVideo}
       />
     </div>
   );
